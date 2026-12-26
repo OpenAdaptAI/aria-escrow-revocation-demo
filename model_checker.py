@@ -1,6 +1,6 @@
-"""Exhaustive BFS model checker for spec/DelegatedEscrowRevocation.tla.
+"""Exhaustive Python BFS state-space mirror of spec/DelegatedEscrowRevocation.tla.
 
-Directly mirrors the exact state variables, transitions (Tick, Commit, Revoke,
+Directly mirrors the state variables, transitions (Tick, Commit, Revoke, Tamper,
 SettleAndVerify), and safety invariants defined in spec/DelegatedEscrowRevocation.tla
 and spec/DelegatedEscrowRevocation.cfg. Also performs structural consistency checks
 against the TLA+ source files.
@@ -13,24 +13,32 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-NONE = -1
-Verdict = Literal["compliant", "violation", "insufficient_evidence"]
+NO_TIME = -1
+NO_VERDICT = "NONE"
+Verdict = Literal["compliant", "violation", "tampered", "unresolved"]
 
 
-def classify(commit_time: int, revoke_time: int, delta: int) -> Verdict:
-    """Exact Python mirror of TLA+ Classify(cTime, rTime)."""
-    if revoke_time == NONE:
+def classify(
+    commit_time: int,
+    revoke_time: int,
+    delta: int,
+    is_tampered: bool = False,
+) -> Verdict:
+    """Exact Python mirror of TLA+ Classify(cTime, rTime, isTampered)."""
+    if is_tampered:
+        return "tampered"
+    if revoke_time == NO_TIME:
         return "compliant"
     if commit_time + delta < revoke_time:
         return "compliant"
     if commit_time > revoke_time + delta:
         return "violation"
-    return "insufficient_evidence"
+    return "unresolved"
 
 
 @dataclass(frozen=True)
 class ModelCheckReport:
-    """Result of exhaustive BFS state-space verification."""
+    """Result of exhaustive Python BFS state-space exploration."""
 
     spec_module: str
     cfg_constants: dict[str, object]
@@ -59,11 +67,15 @@ def validate_tla_spec_files(spec_dir: Path) -> None:
 
     for required in [
         "MODULE DelegatedEscrowRevocation",
-        "Classify(cTime, rTime)",
+        'NO_VERDICT == "NONE"',
+        'VerdictValues == {"compliant", "violation", "tampered", "unresolved"}',
+        "Classify(cTime, rTime, isTampered)",
         "Tick ==",
         "Commit(d) ==",
         "Revoke(d) ==",
+        "Tamper(d) ==",
         "SettleAndVerify(d) ==",
+        "TamperedAlwaysDetected ==",
         "NoPostRevocationCompliant ==",
         "PostRevocationViolationSound ==",
         "ValidLateSettlementPreserved ==",
@@ -74,6 +86,7 @@ def validate_tla_spec_files(spec_dir: Path) -> None:
 
     for inv in [
         "TypeOK",
+        "TamperedAlwaysDetected",
         "NoPostRevocationCompliant",
         "PostRevocationViolationSound",
         "ValidLateSettlementPreserved",
@@ -91,20 +104,21 @@ def run_exhaustive_model_check(
     delta: int = 1,
     spec_dir: Path | None = None,
 ) -> ModelCheckReport:
-    """Exhaustively explore all reachable states of DelegatedEscrowRevocation."""
+    """Exhaustively explore all reachable states of DelegatedEscrowRevocation via BFS."""
     if spec_dir is not None:
         validate_tla_spec_files(spec_dir)
 
     delegations = [(p, d, e) for p in principals for d in delegates for e in epochs]
     n = len(delegations)
 
-    # State representation: (now, revokedAt_tuple, commitAt_tuple, settledAt_tuple, verdicts_tuple)
+    # State: (now, revokedAt_tuple, commitAt_tuple, settledAt_tuple, tampered_tuple, verdicts_tuple)
     init_state = (
         0,
-        (NONE,) * n,
-        (NONE,) * n,
-        (NONE,) * n,
-        (None,) * n,
+        (NO_TIME,) * n,
+        (NO_TIME,) * n,
+        (NO_TIME,) * n,
+        (False,) * n,
+        (NO_VERDICT,) * n,
     )
 
     visited = {init_state}
@@ -116,59 +130,71 @@ def run_exhaustive_model_check(
     witness_counts = {
         "valid_late_settlement_states": 0,
         "post_revocation_violation_states": 0,
-        "ambiguous_window_insufficient_evidence_states": 0,
+        "ambiguous_window_unresolved_states": 0,
+        "tampered_evidence_detected_states": 0,
         "sibling_isolated_compliant_states": 0,
     }
 
-    valid_verdicts = {None, "compliant", "violation", "insufficient_evidence"}
+    valid_verdicts = {NO_VERDICT, "compliant", "violation", "tampered", "unresolved"}
 
     while queue:
         state, depth = queue.popleft()
-        now, revoked_at, commit_at, settled_at, verdicts = state
+        now, revoked_at, commit_at, settled_at, tampered, verdicts = state
         if depth > max_depth:
             max_depth = depth
 
-        # Check all 5 TLA+ invariants on every reachable state.
+        # Check all 6 TLA+ invariants on every reachable state.
         if not (0 <= now <= max_time):
             violations.append(f"TypeOK(now) violated: {state}")
         for i in range(n):
             r_t = revoked_at[i]
             c_t = commit_at[i]
             s_t = settled_at[i]
+            tamp = tampered[i]
             v = verdicts[i]
 
-            if r_t not in range(max_time + 1) and r_t != NONE:
+            if r_t not in range(max_time + 1) and r_t != NO_TIME:
                 violations.append(f"TypeOK(revokedAt) violated: {state}")
-            if c_t not in range(max_time + 1) and c_t != NONE:
+            if c_t not in range(max_time + 1) and c_t != NO_TIME:
                 violations.append(f"TypeOK(commitAt) violated: {state}")
-            if s_t not in range(max_time + 1) and s_t != NONE:
+            if s_t not in range(max_time + 1) and s_t != NO_TIME:
                 violations.append(f"TypeOK(settledAt) violated: {state}")
+            if not isinstance(tamp, bool):
+                violations.append(f"TypeOK(tampered) violated: {state}")
             if v not in valid_verdicts:
                 violations.append(f"TypeOK(verdicts) violated: {state}")
 
-            if v is not None:
-                # 1. NoPostRevocationCompliant
-                if r_t != NONE and c_t + delta >= r_t and v == "compliant":
+            if v != NO_VERDICT:
+                # 1. TamperedAlwaysDetected
+                if tamp and v != "tampered":
+                    violations.append(f"TamperedAlwaysDetected violated at {state}")
+                # 2. NoPostRevocationCompliant
+                if ((r_t != NO_TIME and c_t + delta >= r_t) or tamp) and v == "compliant":
                     violations.append(f"NoPostRevocationCompliant violated at {state}")
-                # 2. PostRevocationViolationSound
-                if r_t != NONE and c_t > r_t + delta and v != "violation":
+                # 3. PostRevocationViolationSound
+                if not tamp and r_t != NO_TIME and c_t > r_t + delta and v != "violation":
                     violations.append(f"PostRevocationViolationSound violated at {state}")
-                # 3. ValidLateSettlementPreserved
-                if r_t != NONE and c_t + delta < r_t and v != "compliant":
+                # 4. ValidLateSettlementPreserved
+                if not tamp and r_t != NO_TIME and c_t + delta < r_t and v != "compliant":
                     violations.append(f"ValidLateSettlementPreserved violated at {state}")
-                # 4. SiblingIsolation
-                if r_t == NONE and v != "compliant":
+                # 5. SiblingIsolation
+                if not tamp and r_t == NO_TIME and v != "compliant":
                     violations.append(f"SiblingIsolation violated at {state}")
 
                 # Track non-vacuity witness states.
-                if r_t != NONE and c_t + delta < r_t and s_t > r_t and v == "compliant":
+                if tamp and v == "tampered":
+                    witness_counts["tampered_evidence_detected_states"] += 1
+                if not tamp and r_t != NO_TIME and c_t + delta < r_t and s_t > r_t and v == "compliant":
                     witness_counts["valid_late_settlement_states"] += 1
-                if r_t != NONE and c_t > r_t + delta and v == "violation":
+                if not tamp and r_t != NO_TIME and c_t > r_t + delta and v == "violation":
                     witness_counts["post_revocation_violation_states"] += 1
-                if r_t != NONE and abs(c_t - r_t) <= delta and v == "insufficient_evidence":
-                    witness_counts["ambiguous_window_insufficient_evidence_states"] += 1
-                if r_t == NONE and v == "compliant" and any(
-                    revoked_at[j] != NONE for j in range(n) if j != i
+                if not tamp and r_t != NO_TIME and abs(c_t - r_t) <= delta and v == "unresolved":
+                    witness_counts["ambiguous_window_unresolved_states"] += 1
+                if (
+                    not tamp
+                    and r_t == NO_TIME
+                    and v == "compliant"
+                    and any(revoked_at[j] != NO_TIME for j in range(n) if j != i)
                 ):
                     witness_counts["sibling_isolated_compliant_states"] += 1
 
@@ -180,27 +206,35 @@ def run_exhaustive_model_check(
 
         # Action 1: Tick
         if now < max_time:
-            next_states.append((now + 1, revoked_at, commit_at, settled_at, verdicts))
+            next_states.append((now + 1, revoked_at, commit_at, settled_at, tampered, verdicts))
 
         # Action 2: Commit(d)
         for i in range(n):
-            if commit_at[i] == NONE:
+            if commit_at[i] == NO_TIME:
                 new_commit = commit_at[:i] + (now,) + commit_at[i + 1 :]
-                next_states.append((now, revoked_at, new_commit, settled_at, verdicts))
+                next_states.append((now, revoked_at, new_commit, settled_at, tampered, verdicts))
 
         # Action 3: Revoke(d)
         for i in range(n):
-            if revoked_at[i] == NONE:
+            if revoked_at[i] == NO_TIME:
                 new_revoked = revoked_at[:i] + (now,) + revoked_at[i + 1 :]
-                next_states.append((now, new_revoked, commit_at, settled_at, verdicts))
+                next_states.append((now, new_revoked, commit_at, settled_at, tampered, verdicts))
 
-        # Action 4: SettleAndVerify(d) (guarded by propagation finality horizon now > commitAt[d] + delta)
+        # Action 4: Tamper(d)
         for i in range(n):
-            if commit_at[i] != NONE and settled_at[i] == NONE and now > commit_at[i] + delta:
+            if commit_at[i] != NO_TIME and settled_at[i] == NO_TIME and not tampered[i]:
+                new_tampered = tampered[:i] + (True,) + tampered[i + 1 :]
+                next_states.append((now, revoked_at, commit_at, settled_at, new_tampered, verdicts))
+
+        # Action 5: SettleAndVerify(d) (guarded by finality horizon now > commitAt[d] + delta)
+        for i in range(n):
+            if commit_at[i] != NO_TIME and settled_at[i] == NO_TIME and now > commit_at[i] + delta:
                 new_settled = settled_at[:i] + (now,) + settled_at[i + 1 :]
-                verdict = classify(commit_at[i], revoked_at[i], delta)
+                verdict = classify(commit_at[i], revoked_at[i], delta, tampered[i])
                 new_verdicts = verdicts[:i] + (verdict,) + verdicts[i + 1 :]
-                next_states.append((now, revoked_at, commit_at, new_settled, new_verdicts))
+                next_states.append(
+                    (now, revoked_at, commit_at, new_settled, tampered, new_verdicts)
+                )
 
         transitions += len(next_states)
         for ns in next_states:
@@ -216,6 +250,7 @@ def run_exhaustive_model_check(
             "Epochs": list(epochs),
             "MaxTime": max_time,
             "Delta": delta,
+            "NO_TIME": NO_TIME,
         },
         reachable_states=len(visited),
         transitions_explored=transitions,
@@ -223,3 +258,34 @@ def run_exhaustive_model_check(
         witness_counts=witness_counts,
         invariant_violations=violations,
     )
+
+
+def format_report_summary(report: ModelCheckReport) -> str:
+    """Format a crisp human-readable stdout summary of the BFS state-space check."""
+    status = "PASS" if report.passed else "FAIL"
+    lines = [
+        f"Exhaustive Python BFS mirror of spec/{report.spec_module}.tla: {status}",
+        f"  Constants: MaxTime={report.cfg_constants['MaxTime']}, "
+        f"Delta={report.cfg_constants['Delta']} tick (=5s runtime bound), "
+        f"Delegates={report.cfg_constants['Delegates']}",
+        f"  Explored:  {report.reachable_states:,} reachable states, "
+        f"{report.transitions_explored:,} transitions (max depth {report.max_depth})",
+        f"  Violations: {len(report.invariant_violations)} "
+        "(TypeOK, TamperedAlwaysDetected, NoPostRevocationCompliant, "
+        "PostRevocationViolationSound, ValidLateSettlementPreserved, SiblingIsolation)",
+        "  Witnesses: "
+        + ", ".join(f"{k}={v:,}" for k, v in report.witness_counts.items()),
+    ]
+    return "\n".join(lines)
+
+
+def main() -> None:
+    spec_dir = Path(__file__).resolve().parent / "spec"
+    report = run_exhaustive_model_check(spec_dir=spec_dir)
+    print(format_report_summary(report))
+    if not report.passed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

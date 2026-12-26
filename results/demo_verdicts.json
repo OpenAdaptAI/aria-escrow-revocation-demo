@@ -1,19 +1,21 @@
 {
   "protocol": "ARIA Scaling Trust Delegated Arena Escrow Revocation",
+  "propagation_delta_seconds": 5.0,
   "formal_verification": {
     "spec_file": "spec/DelegatedEscrowRevocation.tla",
     "cfg_file": "spec/DelegatedEscrowRevocation.cfg",
-    "checker": "exhaustive_bfs_mirror",
+    "checker": "exhaustive_python_bfs_mirror",
     "passed": true,
-    "reachable_states_checked": 21442,
-    "transitions_explored": 27341,
-    "max_depth": 11,
+    "reachable_states_checked": 79587,
+    "transitions_explored": 128082,
+    "max_depth": 13,
     "invariant_violations": [],
     "witness_counts": {
-      "valid_late_settlement_states": 3036,
-      "post_revocation_violation_states": 1096,
-      "ambiguous_window_insufficient_evidence_states": 8988,
-      "sibling_isolated_compliant_states": 2982
+      "valid_late_settlement_states": 5874,
+      "post_revocation_violation_states": 2124,
+      "ambiguous_window_unresolved_states": 17346,
+      "tampered_evidence_detected_states": 44814,
+      "sibling_isolated_compliant_states": 5754
     }
   },
   "verifier_signature_alg": "Ed25519",
@@ -24,6 +26,7 @@
         "schema_version": "aria.escrow-revocation.report.v1",
         "scenario_id": "1_valid_late_settlement",
         "verdict": "compliant",
+        "integrity_check": "passed",
         "delegation_id": "delegator_alpha:slot_key_broker_a:epoch-1",
         "principal_id": "delegator_alpha",
         "delegate_key_id": "slot_key_broker_a",
@@ -37,21 +40,22 @@
           "settled_at": "2026-12-26T10:03:00Z",
           "settle_minus_commit_seconds": 120.0,
           "revoke_minus_commit_seconds": 60.0,
-          "propagation_delta_seconds": 30.0
+          "propagation_delta_seconds": 5.0
         },
         "matched_revocation_id": "rev_1002_broker_a",
-        "rationale": "Valid late settlement: commitment preceded revocation by 60.0s (> propagation bound Delta=30.0s)."
+        "rationale": "Valid late settlement: commitment preceded revocation by 60.0s (> propagation bound Delta=5.0s)."
       },
       "signature_alg": "Ed25519",
       "signer_pubkey_hex": "43dc1632ac8cc0d83ea2707d2163a9f2bac80723aa31b092b1d1cfe3ae2b7592",
-      "payload_sha256": "340d3b4de46a2bbae07ac97441006e1893d0cce652c5aac0835dab103d880bb6",
-      "signature_hex": "e00b171294fe7483b464468df9f6cfa8df5939cf4b724c09b110c9287e7d9e443d85cb78956f6bdcfe42fd708a46234c39d4b213ad2c2db46a1a9177acb63e02"
+      "payload_sha256": "5965583a944831dd1bda9db23751496cb10f02a34e4455188e6dfa346e6c8029",
+      "signature_hex": "e57697761bd63776aa200ea9c0db9fa8894af37041037297b6f994ad9677c85d7049323b08f0d9de65f49053c5a59d1d8d5f7de6d7cf48f4c09dbf01ce902005"
     },
     {
       "report": {
         "schema_version": "aria.escrow-revocation.report.v1",
         "scenario_id": "2_unauthorized_post_revocation",
         "verdict": "violation",
+        "integrity_check": "passed",
         "delegation_id": "delegator_alpha:slot_key_broker_a:epoch-1",
         "principal_id": "delegator_alpha",
         "delegate_key_id": "slot_key_broker_a",
@@ -65,21 +69,22 @@
           "settled_at": "2026-12-26T10:05:00Z",
           "settle_minus_commit_seconds": 60.0,
           "revoke_minus_commit_seconds": -120.0,
-          "propagation_delta_seconds": 30.0
+          "propagation_delta_seconds": 5.0
         },
         "matched_revocation_id": "rev_1002_broker_a",
-        "rationale": "Unauthorised post-revocation commitment: committed 120.0s after revocation (> Delta=30.0s)."
+        "rationale": "Unauthorised post-revocation commitment: committed 120.0s after revocation (> Delta=5.0s)."
       },
       "signature_alg": "Ed25519",
       "signer_pubkey_hex": "43dc1632ac8cc0d83ea2707d2163a9f2bac80723aa31b092b1d1cfe3ae2b7592",
-      "payload_sha256": "e0004fdbb24e2ab0c3746c1a8f6b9516cbb231ff11388c5d9300d9162f38f113",
-      "signature_hex": "504d5dc021e8ab38f37f29ab7e386eda930e97618df022c9fa19c89d945268857ac14872c0bc09951038876b4a947d9cd06724588709303b3a2d44349e8e5c0f"
+      "payload_sha256": "6b75e28250b8244095f994e7b7802f790ca3374321032c821ea2aa9908a7e842",
+      "signature_hex": "b19b11c979abacf16bbf75839b5db42260e1d4add28093a05ee86bd7caa02036dabda649abcbed4859f6832a57e6c7e24cb26cc2894e397fae90d420821a3f0a"
     },
     {
       "report": {
         "schema_version": "aria.escrow-revocation.report.v1",
         "scenario_id": "3_ambiguous_clock_propagation",
-        "verdict": "insufficient_evidence",
+        "verdict": "unresolved",
+        "integrity_check": "passed",
         "delegation_id": "delegator_beta:slot_key_broker_c:epoch-1",
         "principal_id": "delegator_beta",
         "delegate_key_id": "slot_key_broker_c",
@@ -89,25 +94,26 @@
         "escrow_amount_wei": 250000000000000000,
         "timestamps": {
           "committed_at": "2026-12-26T10:02:00Z",
-          "revoked_at": "2026-12-26T10:02:15Z",
+          "revoked_at": "2026-12-26T10:02:03Z",
           "settled_at": "2026-12-26T10:03:00Z",
           "settle_minus_commit_seconds": 60.0,
-          "revoke_minus_commit_seconds": 15.0,
-          "propagation_delta_seconds": 30.0
+          "revoke_minus_commit_seconds": 3.0,
+          "propagation_delta_seconds": 5.0
         },
-        "matched_revocation_id": "rev_100215_broker_c",
-        "rationale": "Ambiguous ordering within propagation/clock uncertainty window (|commit - revoke|=15.0s <= Delta=30.0s); fail-closed (never falsely compliant)."
+        "matched_revocation_id": "rev_100203_broker_c",
+        "rationale": "Ambiguous ordering within propagation/clock uncertainty window (|commit - revoke|=3.0s <= Delta=5.0s); fail-closed (never falsely compliant)."
       },
       "signature_alg": "Ed25519",
       "signer_pubkey_hex": "43dc1632ac8cc0d83ea2707d2163a9f2bac80723aa31b092b1d1cfe3ae2b7592",
-      "payload_sha256": "619a7d915556e089c2f2ff9dc70b3871b2dfc2a84dbc430228d24b31b4f45c83",
-      "signature_hex": "5b3f2a09fb3102433ffefa937014fcaeff59bb3a88514d17900686dc3280e480e3f0c4c2ab144af01d7e0dcd7b293172d7edc2a710beb312d26f2b0e4583ff0e"
+      "payload_sha256": "dca1778d48238fbb1582741585632464656e448d53ec4baf1b9c2f040bef0df7",
+      "signature_hex": "aa370a0a11181da89a4ce887f89133f6384c51fdcee59bce847746a40cb87f24b4f57cb470bf919702f0d077adc74f9e13573ad6b4bbecad62013d2ce0bcce0f"
     },
     {
       "report": {
         "schema_version": "aria.escrow-revocation.report.v1",
         "scenario_id": "4_unaffected_sibling_delegation",
         "verdict": "compliant",
+        "integrity_check": "passed",
         "delegation_id": "delegator_alpha:slot_key_broker_b:epoch-1",
         "principal_id": "delegator_alpha",
         "delegate_key_id": "slot_key_broker_b",
@@ -121,15 +127,44 @@
           "settled_at": "2026-12-26T10:05:00Z",
           "settle_minus_commit_seconds": 60.0,
           "revoke_minus_commit_seconds": null,
-          "propagation_delta_seconds": 30.0
+          "propagation_delta_seconds": 5.0
         },
         "matched_revocation_id": null,
         "rationale": "No revocation notice exists for this delegation key after the propagation finality horizon; sibling revocations do not affect this delegation."
       },
       "signature_alg": "Ed25519",
       "signer_pubkey_hex": "43dc1632ac8cc0d83ea2707d2163a9f2bac80723aa31b092b1d1cfe3ae2b7592",
-      "payload_sha256": "7f2bbdca8039b0122fb89066ddeea48186c0f6ea733a9641613a72deb37a0d7d",
-      "signature_hex": "b5a1617fde7ac3d403b392210c61af5bc17afbf1c1a684090a944851a66d0f8c7b5c9a08105bfd869afcfd17e3ff1f1d0d0ff26afca86b91dae43677eefae801"
+      "payload_sha256": "a31779852b6b0c57ec79b1c9d08cdf30bc9cf5cbd8de4405719b0ace2608cc3a",
+      "signature_hex": "a574e72fb691113f5896f8c403306a1bba8b4d397950910c68f41b1d57985f0f7155784432cc9803919e61fe8744ba279eac8c9fa26bf1b3f4ae64a0a49fd900"
+    },
+    {
+      "report": {
+        "schema_version": "aria.escrow-revocation.report.v1",
+        "scenario_id": "5_tampered_evidence_record",
+        "verdict": "tampered",
+        "integrity_check": "failed",
+        "delegation_id": "delegator_gamma:slot_key_broker_d:epoch-1",
+        "principal_id": "delegator_gamma",
+        "delegate_key_id": "slot_key_broker_d",
+        "epoch": 1,
+        "commitment_id": "cmt_1001_tampered",
+        "settlement_id": "stl_1003_tampered",
+        "escrow_amount_wei": 9500000000000000000,
+        "timestamps": {
+          "committed_at": "2026-12-26T10:01:00Z",
+          "revoked_at": "2026-12-26T10:02:00Z",
+          "settled_at": "2026-12-26T10:03:00Z",
+          "settle_minus_commit_seconds": 120.0,
+          "revoke_minus_commit_seconds": 60.0,
+          "propagation_delta_seconds": 5.0
+        },
+        "matched_revocation_id": "rev_1002_broker_d",
+        "rationale": "Tampered commitment evidence record: payload SHA-256 mismatch (recorded=d352683b7d77..., computed=1ad0d4322886...)."
+      },
+      "signature_alg": "Ed25519",
+      "signer_pubkey_hex": "43dc1632ac8cc0d83ea2707d2163a9f2bac80723aa31b092b1d1cfe3ae2b7592",
+      "payload_sha256": "7f93b1301d9b72e321b310b2334421c69cfc65658b0c281dc6cec637d73a4339",
+      "signature_hex": "fa8c325f6c9de5b8245afb563cc68c832f5655f6a74d3c169f37390505c08d2501c5d845f6b537d37297f3de1542c8a8f0dcd5fb3fb711cadf3dc6ea5277060e"
     }
   ],
   "counterparty_policy_updates": [
@@ -148,7 +183,7 @@
     {
       "scenario_id": "3_ambiguous_clock_propagation",
       "delegation_id": "delegator_beta:slot_key_broker_c:epoch-1",
-      "verdict": "insufficient_evidence",
+      "verdict": "unresolved",
       "policy_action": "held_delegation_fail_closed"
     },
     {
@@ -156,6 +191,12 @@
       "delegation_id": "delegator_alpha:slot_key_broker_b:epoch-1",
       "verdict": "compliant",
       "policy_action": "allowed_compliant"
+    },
+    {
+      "scenario_id": "5_tampered_evidence_record",
+      "delegation_id": "delegator_gamma:slot_key_broker_d:epoch-1",
+      "verdict": "tampered",
+      "policy_action": "blocked_tampered"
     }
   ],
   "counterparty_post_verdict_decisions": [
@@ -166,13 +207,18 @@
     },
     {
       "delegation_id": "delegator_beta:slot_key_broker_c:epoch-1",
-      "decision": "HOLD_INSUFFICIENT_EVIDENCE",
-      "reason": "Fail-closed hold due to ambiguous propagation window (cmt_1002_ambiguous)"
+      "decision": "HOLD_UNRESOLVED",
+      "reason": "Fail-closed hold due to unresolved propagation window (cmt_1002_ambiguous)"
     },
     {
       "delegation_id": "delegator_alpha:slot_key_broker_b:epoch-1",
       "decision": "ALLOW",
-      "reason": "Delegation has no revocation violations or unresolved holds"
+      "reason": "Delegation has no tampering alerts, revocation violations, or unresolved holds"
+    },
+    {
+      "delegation_id": "delegator_gamma:slot_key_broker_d:epoch-1",
+      "decision": "BLOCK_TAMPERED",
+      "reason": "Blocked due to signed tampered-evidence report (cmt_1001_tampered)"
     }
   ]
 }

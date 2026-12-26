@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the ARIA escrow revocation TLA+ model check, 4 Arena scenarios, and counterparty demo."""
+"""Run the ARIA escrow revocation BFS state-space check, 5 Arena scenarios, and counterparty demo."""
 
 from __future__ import annotations
 
@@ -9,23 +9,31 @@ from pathlib import Path
 
 from counterparty_consumer import ArenaCounterpartyAgent
 from model_checker import run_exhaustive_model_check
-from verifier import EscrowRevocationVerifier, ReportSigner, build_canonical_arena_scenarios
+from verifier import (
+    DEFAULT_PROPAGATION_DELTA_SECONDS,
+    EscrowRevocationVerifier,
+    ReportSigner,
+    build_canonical_arena_scenarios,
+)
 
 
 def run_all(output_path: Path | None = None) -> dict:
     root = Path(__file__).resolve().parent
     spec_dir = root / "spec"
 
-    # 1. Exhaustive formal state-space check mirroring spec/DelegatedEscrowRevocation.tla
+    # 1. Exhaustive Python BFS state-space mirror of spec/DelegatedEscrowRevocation.tla
     mc_report = run_exhaustive_model_check(spec_dir=spec_dir)
 
-    # 2. Evaluate all 4 canonical Arena scenarios with deterministic Ed25519 demo key
+    # 2. Evaluate all 5 canonical Arena scenarios with deterministic Ed25519 demo key
     #    (fixed 32-byte demo seed for reproducible verifiable output in demo_verdicts.json).
     demo_seed = bytes.fromhex(
         "415249415f5343414c494e475f54525553545f455343524f575f44454d4f3031"
     )
     signer = ReportSigner(seed_bytes=demo_seed)
-    verifier = EscrowRevocationVerifier(propagation_delta_seconds=30.0, signer=signer)
+    verifier = EscrowRevocationVerifier(
+        propagation_delta_seconds=DEFAULT_PROPAGATION_DELTA_SECONDS,
+        signer=signer,
+    )
     counterparty = ArenaCounterpartyAgent(trusted_verifier_pubkey_hex=signer.pubkey_hex)
 
     verdicts_out = []
@@ -40,14 +48,16 @@ def run_all(output_path: Path | None = None) -> dict:
         asdict(counterparty.evaluate_new_transaction("delegator_alpha:slot_key_broker_a:epoch-1")),
         asdict(counterparty.evaluate_new_transaction("delegator_beta:slot_key_broker_c:epoch-1")),
         asdict(counterparty.evaluate_new_transaction("delegator_alpha:slot_key_broker_b:epoch-1")),
+        asdict(counterparty.evaluate_new_transaction("delegator_gamma:slot_key_broker_d:epoch-1")),
     ]
 
     artifact = {
         "protocol": "ARIA Scaling Trust Delegated Arena Escrow Revocation",
+        "propagation_delta_seconds": DEFAULT_PROPAGATION_DELTA_SECONDS,
         "formal_verification": {
             "spec_file": "spec/DelegatedEscrowRevocation.tla",
             "cfg_file": "spec/DelegatedEscrowRevocation.cfg",
-            "checker": "exhaustive_bfs_mirror",
+            "checker": "exhaustive_python_bfs_mirror",
             "passed": mc_report.passed,
             "reachable_states_checked": mc_report.reachable_states,
             "transitions_explored": mc_report.transitions_explored,
@@ -75,7 +85,7 @@ def main() -> None:
     artifact = run_all(output_path=out_path)
     fv = artifact["formal_verification"]
     print(
-        f"Formal model check ({fv['spec_file']}): "
+        f"Exhaustive Python BFS mirror ({fv['spec_file']}): "
         f"{fv['reachable_states_checked']} reachable states, "
         f"{fv['transitions_explored']} transitions, "
         f"{len(fv['invariant_violations'])} invariant violations"

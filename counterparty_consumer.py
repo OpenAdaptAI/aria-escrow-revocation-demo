@@ -1,9 +1,10 @@
 """Downstream Arena counterparty agent consuming signed escrow revocation verdicts.
 
 Verifies Ed25519 Report signatures before updating local counterparty policy:
-  - `violation`: automatically blocks further transactions with the revoked delegator key.
-  - `insufficient_evidence`: fail-closed quarantine (holds transactions pending audit).
-  - `compliant`: permits ongoing transactions (e.g., unaffected sibling delegations).
+  - `tampered`: immediately blocks the delegation (`BLOCK_TAMPERED`) due to evidence corruption.
+  - `violation`: automatically blocks further transactions with the revoked delegator key (`BLOCK_REVOKED`).
+  - `unresolved`: fail-closed quarantine (`HOLD_UNRESOLVED`), holding transactions pending audit.
+  - `compliant`: permits ongoing transactions (`ALLOW`, e.g., unaffected sibling delegations).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Literal
 
 from verifier import SignedReportVerdict, verify_signed_report
 
-PolicyDecision = Literal["ALLOW", "BLOCK_REVOKED", "HOLD_INSUFFICIENT_EVIDENCE"]
+PolicyDecision = Literal["ALLOW", "BLOCK_REVOKED", "BLOCK_TAMPERED", "HOLD_UNRESOLVED"]
 
 
 class SignatureVerificationError(ValueError):
@@ -34,6 +35,7 @@ class ArenaCounterpartyAgent:
 
     def __init__(self, trusted_verifier_pubkey_hex: str) -> None:
         self.trusted_verifier_pubkey_hex = trusted_verifier_pubkey_hex
+        self.blocked_tampered_delegations: dict[str, str] = {}
         self.blocked_delegations: dict[str, str] = {}
         self.held_delegations: dict[str, str] = {}
         self.ingested_reports: list[str] = []
@@ -53,14 +55,19 @@ class ArenaCounterpartyAgent:
         scenario_id = report["scenario_id"]
         self.ingested_reports.append(scenario_id)
 
-        if verdict == "violation":
+        if verdict == "tampered":
+            self.blocked_tampered_delegations[delegation_id] = (
+                f"Blocked due to signed tampered-evidence report ({report['commitment_id']})"
+            )
+            action = "blocked_tampered"
+        elif verdict == "violation":
             self.blocked_delegations[delegation_id] = (
                 f"Blocked due to signed violation report ({report['commitment_id']})"
             )
             action = "blocked_delegation"
-        elif verdict == "insufficient_evidence":
+        elif verdict == "unresolved":
             self.held_delegations[delegation_id] = (
-                f"Fail-closed hold due to ambiguous propagation window ({report['commitment_id']})"
+                f"Fail-closed hold due to unresolved propagation window ({report['commitment_id']})"
             )
             action = "held_delegation_fail_closed"
         elif verdict == "compliant":
@@ -77,6 +84,12 @@ class ArenaCounterpartyAgent:
 
     def evaluate_new_transaction(self, delegation_id: str) -> CounterpartyActionResult:
         """Decide whether to transact with a given delegated Arena slot key."""
+        if delegation_id in self.blocked_tampered_delegations:
+            return CounterpartyActionResult(
+                delegation_id=delegation_id,
+                decision="BLOCK_TAMPERED",
+                reason=self.blocked_tampered_delegations[delegation_id],
+            )
         if delegation_id in self.blocked_delegations:
             return CounterpartyActionResult(
                 delegation_id=delegation_id,
@@ -86,11 +99,11 @@ class ArenaCounterpartyAgent:
         if delegation_id in self.held_delegations:
             return CounterpartyActionResult(
                 delegation_id=delegation_id,
-                decision="HOLD_INSUFFICIENT_EVIDENCE",
+                decision="HOLD_UNRESOLVED",
                 reason=self.held_delegations[delegation_id],
             )
         return CounterpartyActionResult(
             delegation_id=delegation_id,
             decision="ALLOW",
-            reason="Delegation has no revocation violations or unresolved holds",
+            reason="Delegation has no tampering alerts, revocation violations, or unresolved holds",
         )
